@@ -24,6 +24,7 @@ pixels away.
 
 - 🔎 **Whole-note view** at any length, not just the rendered portion
 - 🖱️ **Click or drag** anywhere in the minimap to jump there
+- 🏷️ **Heading on hover** names the section you'd land in before you click
 - 🖲️ **Scroll wheel** over the minimap scrolls the note
 - 🎯 **Mode-aware** — Live Preview, Source and Reading each get a faithful map
 - 🎨 **Code blocks in colour**, highlighted by language in every mode
@@ -52,6 +53,8 @@ Open any note and the minimap appears at the right edge of the pane.
 
 - **Click** anywhere on it to jump to what is drawn there; keep the button down
   to carry on dragging from where it landed
+- **Hover** to see the heading you'd land on: the highest-level one that would
+  be on screen, or the section you'd be in if there isn't one
 - **Drag** the viewport marker to scroll continuously
 - **Scroll** over it with the wheel to scroll the note
 - **Toggle** it per note with the button in the note header, or bind
@@ -77,6 +80,7 @@ dragging it.
 | Minimum viewport height | Floor for the viewport marker, so it stays grabbable in long notes |
 | Make room for the minimap | Moves the note's text so the space either side of it stays even once the minimap has taken its strip. On by default |
 | Center on click | Whether clicking the minimap centres the viewport on that point, or puts it at the top. Dragging the marker is unaffected |
+| Show heading on hover | Names the section a click would take you to while the pointer is over the minimap. On by default |
 
 ### 💡 Giving the minimap room
 

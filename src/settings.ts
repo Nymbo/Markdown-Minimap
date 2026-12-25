@@ -14,6 +14,7 @@ export interface MarkdownMinimapSettings {
     minViewportHeight: number;
     reserveSpace: boolean;
     centerOnClick: boolean;
+    headingOnHover: boolean;
     /** Which of the migrations below the saved settings have been through. */
     settingsVersion: number;
 }
@@ -46,6 +47,7 @@ export function getDefaultSettings(this: void): MarkdownMinimapSettings {
         // run underneath it is the wrong thing to do unasked.
         reserveSpace: true,
         centerOnClick: true,
+        headingOnHover: true,
         settingsVersion: SETTINGS_VERSION,
     };
 }
@@ -223,6 +225,11 @@ export class MinimapSettingTab extends PluginSettingTab {
             "Center on click",
             "Center the editor viewport on the clicked position. Applies to clicks on the minimap, not to dragging the viewport marker",
             "centerOnClick"
+        );
+        this.addToggle(
+            "Show heading on hover",
+            "While the pointer is over the minimap, name the section a click there would take you to",
+            "headingOnHover"
         );
 
         new Setting(containerEl)

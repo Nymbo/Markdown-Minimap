@@ -171,6 +171,62 @@
     cursor: pointer;
 }
 
+/* Names the section a click would land in, just clear of the strip and level
+   with the pointer. The text is cut by width rather than by a character count,
+   so it always ends at the same place whatever the letters are. */
+.minimap-heading-label {
+    position: absolute;
+    top: 0;
+    right: calc(
+        var(--minimap-scrollbar-gutter, 14px) + var(--minimap-doc-width, 100%) *
+            var(--scale) + 8px
+    );
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    box-sizing: border-box;
+    max-width: min(260px, 50%);
+    padding: 3px 8px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s, 4px);
+    background-color: var(--background-secondary);
+    box-shadow: var(--shadow-s);
+    color: var(--text-normal);
+    font-family: var(--font-interface);
+    font-size: var(--font-ui-smaller, 12px);
+    line-height: 1.4;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+    z-index: 3;
+}
+
+.minimap-heading-label.is-visible {
+    opacity: 1;
+}
+
+.minimap-heading-label-level {
+    flex: none;
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-weight: var(--font-semibold, 600);
+}
+
+.minimap-heading-label-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A tap counts as a hover that never ends, which would leave the label sitting
+   over the note. */
+@media (hover: none) {
+    .minimap-heading-label {
+        display: none;
+    }
+}
+
 /* Source mode: one element per source line, sized from the same variables
    Obsidian's own Source-mode styling resolves, so the minimap reproduces the
    note's line layout rather than a rendered version of it. */

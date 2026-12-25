@@ -8,7 +8,7 @@ import {
     collectRenderedHeadings,
     readCachedHeadings,
 } from "./anchors";
-import type { ImageEmbed } from "./anchors";
+import type { HeadingSample, ImageEmbed } from "./anchors";
 import { mirrorCodeMetrics, mirrorDocumentMetrics } from "./document-metrics";
 import {
     applyFoldsToPanel,
@@ -22,6 +22,7 @@ import {
     frontmatterSignature,
     renderFrontmatter,
 } from "./frontmatter";
+import { HeadingLabel, pickHeading } from "./heading-label";
 import { MinimapPointer } from "./pointer";
 import type { PointerHost } from "./pointer";
 import { applySourceLineHeights, planSourceLines } from "./source-view";
@@ -97,6 +98,7 @@ export class Minimap implements PointerHost {
     minViewportHeight = 24;
     reserveSpace = false;
     centerOnClick = true;
+    headingOnHover = true;
     backgroundColor = "";
     renderVersion = 0;
     trailingSyncTimer = 0;
@@ -119,6 +121,11 @@ export class Minimap implements PointerHost {
 
     readonly anchors = new AnchorTracker();
     private readonly pointer = new MinimapPointer(this);
+    private headingLabel: HeadingLabel | null = null;
+    /** Where the pointer is over the minimap, or null when it is elsewhere. */
+    private pointerY: number | null = null;
+    private labelFrame = 0;
+    private labelWindow: Window | null = null;
     /** The panel's rendered sections, in note order. */
     private sections: PanelSection[] = [];
     /** File and mode the sections were rendered for; reuse needs both. */
@@ -225,6 +232,7 @@ export class Minimap implements PointerHost {
 
         this.slider = container.createDiv({ cls: "minimap-slider" });
         this.hitbox = container.createDiv({ cls: "minimap-hitbox" });
+        this.headingLabel = new HeadingLabel(container);
     }
 
     /**
@@ -352,6 +360,8 @@ export class Minimap implements PointerHost {
         this.foldObserver = null;
         this.listenToScroller(false);
         this.pointer.detach(this.hitbox);
+        this.pointerY = null;
+        this.cancelLabelFrame();
 
         this.clearSections();
         this.container?.remove();
@@ -365,6 +375,7 @@ export class Minimap implements PointerHost {
         this.content = null;
         this.slider = null;
         this.hitbox = null;
+        this.headingLabel = null;
         this.scroller = null;
         this.anchors.clear();
     }
@@ -383,6 +394,7 @@ export class Minimap implements PointerHost {
         this.minViewportHeight = settings.minViewportHeight;
         this.reserveSpace = settings.reserveSpace;
         this.centerOnClick = settings.centerOnClick;
+        this.headingOnHover = settings.headingOnHover;
 
         this.backgroundColor = this.panelBackground();
 
@@ -1039,6 +1051,7 @@ export class Minimap implements PointerHost {
         this.anchors.capture(
             this.content,
             this.headingLines,
+            this.headingLevels,
             this.imageEmbeds,
             this.scale,
             this.hiddenHeadings
@@ -1202,6 +1215,7 @@ export class Minimap implements PointerHost {
         this.anchors.capture(
             this.content,
             this.headingLines,
+            this.headingLevels,
             this.imageEmbeds,
             this.scale,
             this.hiddenHeadings
@@ -1304,6 +1318,9 @@ export class Minimap implements PointerHost {
         this.slider.style.top = `${sliderTop}px`;
         this.slider.style.height = `${metrics.sliderHeight}px`;
         this.hitbox.style.height = `${metrics.activeHeight}px`;
+        // The panel slides as the note scrolls, which puts something new under
+        // a pointer that has not moved.
+        this.scheduleHeadingLabel();
     };
 
     // --- PointerHost ------------------------------------------------------
@@ -1373,5 +1390,118 @@ export class Minimap implements PointerHost {
 
     onScrolled() {
         this.updateSliderScroll();
+    }
+
+    onPointerAt(clientY: number | null) {
+        this.pointerY = clientY;
+        if (clientY === null) {
+            this.cancelLabelFrame();
+            this.headingLabel?.hide();
+        } else {
+            this.scheduleHeadingLabel();
+        }
+    }
+
+    // --- heading label ----------------------------------------------------
+
+    /** Once a frame at most: placing the label measures the panel. */
+    private scheduleHeadingLabel() {
+        if (this.pointerY === null || this.labelFrame) return;
+        this.labelWindow = activeWindow;
+        this.labelFrame = activeWindow.requestAnimationFrame(
+            this.updateHeadingLabel
+        );
+    }
+
+    private cancelLabelFrame() {
+        if (this.labelFrame)
+            this.labelWindow?.cancelAnimationFrame(this.labelFrame);
+        this.labelFrame = 0;
+        this.labelWindow = null;
+    }
+
+    private updateHeadingLabel = () => {
+        this.labelFrame = 0;
+        this.labelWindow = null;
+        if (this.pointerY === null || !this.container) return;
+        const heading = this.headingOnHover
+            ? this.headingForPointer(this.pointerY)
+            : null;
+        if (!heading) {
+            this.headingLabel?.hide();
+            return;
+        }
+        this.headingLabel?.show(
+            heading,
+            this.pointerY - this.container.getBoundingClientRect().top
+        );
+    };
+
+    /**
+     * The heading naming what the note would show if the pointer were pressed
+     * here. On the marker that is what it shows already, since grabbing the
+     * marker moves nothing — which also makes the label follow along in a drag.
+     */
+    private headingForPointer(clientY: number): HeadingSample | null {
+        if (!this.container) return null;
+        // First, because it re-measures the headings if the panel has reflowed.
+        const metrics = this.getScrollMetrics();
+        const headings = this.anchors.headings;
+        if (headings.length === 0) return null;
+
+        const scale = Math.max(this.scale, 0.001);
+        const inPanel = (editorY: number) =>
+            this.anchorsInUse
+                ? this.anchors.toMinimap(editorY)
+                : (editorY * metrics.docScale) / scale;
+        const showing = (scrollTop: number) =>
+            pickHeading(
+                headings,
+                inPanel(scrollTop),
+                inPanel(scrollTop + metrics.clientHeight)
+            );
+
+        if (
+            metrics.maxScroll <= 0 ||
+            this.pointer.isDragging() ||
+            this.pointer.isInsideSlider(clientY)
+        )
+            return showing(metrics.scrollTop);
+
+        const localY = clamp(
+            clientY -
+                this.container.getBoundingClientRect().top -
+                this.topOffset,
+            0,
+            metrics.activeHeight
+        );
+        // The same two routes a click takes; see `jumpToPosition`. By position,
+        // it lands on the whole line that was clicked rather than on the pixel,
+        // so the window is placed from that line, as `settleJump` does. It is
+        // measured in the panel, which draws the note at its real height even
+        // where the editor is estimating.
+        const editorView = this.getEditorView();
+        const pos = this.anchorsInUse
+            ? this.anchors.toEditorPosition(
+                  (localY + metrics.minimapScrollOffset) / scale
+              )
+            : null;
+        if (!editorView || pos === null)
+            return showing(this.pointer.documentScrollTop(localY, metrics));
+        const block = editorView.lineBlockAt(pos);
+        const offset = this.getEditorContentOffset();
+        const lineTop = inPanel(block.top + offset);
+        const lineBottom = inPanel(block.bottom + offset);
+        const top = clamp(
+            this.centerOnClick
+                ? (lineTop + lineBottom - metrics.clientHeight) / 2
+                : lineTop,
+            0,
+            Math.max(
+                0,
+                metrics.scaledDocumentHeight / scale - metrics.clientHeight
+            )
+        );
+        return pickHeading(headings, top, top + metrics.clientHeight);
     }
 }

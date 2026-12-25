@@ -247,6 +247,23 @@ function mergeSamples(
     return merged;
 }
 
+/** One of the note's headings, where the panel draws it. */
+export interface HeadingSample {
+    /** Heading level 1-6. */
+    level: number;
+    /** The heading's words, without the `#` markers. */
+    text: string;
+    /** Unscaled offset of the heading inside the minimap content. */
+    y: number;
+}
+
+/** What a panel heading says, given that Source mode draws its markers too. */
+function headingText(this: void, element: HTMLElement): string {
+    const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!element.classList.contains("minimap-source-heading")) return text;
+    return text.replace(/^#{1,6}(?:\s+|$)/, "").replace(/(?:^|\s+)#+$/, "");
+}
+
 /** Resolves the editor-space position of the heading at `index`. */
 export type SampleResolver = (index: number) => AnchorSample | null;
 
@@ -505,6 +522,9 @@ export class AnchorTracker {
     private anchors: LineAnchors | null = null;
     private content: HTMLElement | null = null;
     private headingLines: number[] = [];
+    private headingLevels: number[] = [];
+    /** The visible headings of the current pairing, in document order. */
+    private headingSpots: HeadingSample[] = [];
     private imageEmbeds: ImageEmbed[] = [];
     /** The panel extent of each anchored image, for clicks that land on one. */
     private imageBoxes: Required<Sample>[] = [];
@@ -525,6 +545,15 @@ export class AnchorTracker {
 
     clear() {
         this.anchors = null;
+        this.headingSpots = [];
+    }
+
+    /**
+     * Where the panel draws each heading that is not folded away. Unlike the
+     * mapping, this holds in reading view too: the panel is never virtualized.
+     */
+    get headings(): readonly HeadingSample[] {
+        return this.headingSpots;
     }
 
     /**
@@ -544,12 +573,15 @@ export class AnchorTracker {
     capture(
         content: HTMLElement | null,
         headingLines: number[],
+        headingLevels: number[],
         imageEmbeds: ImageEmbed[],
         scale: number,
         hiddenHeadings: ReadonlySet<number> = new Set()
     ) {
         this.content = content;
         this.headingLines = headingLines;
+        this.headingLevels = headingLevels;
+        this.headingSpots = [];
         this.imageEmbeds = imageEmbeds;
         this.hiddenHeadings = hiddenHeadings;
         this.scale = scale || 1;
@@ -606,6 +638,7 @@ export class AnchorTracker {
         if (rendered.length !== headingLines.length) return [];
 
         const samples: Sample[] = [];
+        const spots: HeadingSample[] = [];
         let previous = -1;
         for (let index = 0; index < rendered.length; index++) {
             if (this.hiddenHeadings.has(index)) continue;
@@ -615,7 +648,13 @@ export class AnchorTracker {
             if (!Number.isFinite(y) || y < previous) return [];
             previous = y;
             samples.push({ line: headingLines[index], y });
+            spots.push({
+                level: this.headingLevels[index],
+                text: headingText(rendered[index]),
+                y,
+            });
         }
+        this.headingSpots = spots;
         return samples;
     }
 
@@ -669,6 +708,7 @@ export class AnchorTracker {
         this.capture(
             this.content,
             this.headingLines,
+            this.headingLevels,
             this.imageEmbeds,
             this.scale,
             this.hiddenHeadings

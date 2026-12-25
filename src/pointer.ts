@@ -29,6 +29,8 @@ export interface PointerHost {
         center: boolean
     ): boolean;
     onScrolled(): void;
+    /** The pointer is at `clientY`, or null once it is done with the minimap. */
+    onPointerAt(clientY: number | null): void;
 }
 
 type DragMode = "thumb" | "document";
@@ -36,6 +38,7 @@ type DragMode = "thumb" | "document";
 export class MinimapPointer {
     private readonly host: PointerHost;
     private dragging = false;
+    private hovering = false;
     private dragMode: DragMode = "document";
 
     /** Whether a gesture is in progress, which owns the scroll until it ends. */
@@ -82,6 +85,7 @@ export class MinimapPointer {
         hitbox.addEventListener("wheel", this.onWheel, { passive: false });
         hitbox.addEventListener("mouseenter", this.onEnter);
         hitbox.addEventListener("mouseleave", this.onLeave);
+        hitbox.addEventListener("mousemove", this.onHover);
     }
 
     detach(hitbox: HTMLElement | null) {
@@ -89,6 +93,7 @@ export class MinimapPointer {
         hitbox?.removeEventListener("wheel", this.onWheel);
         hitbox?.removeEventListener("mouseenter", this.onEnter);
         hitbox?.removeEventListener("mouseleave", this.onLeave);
+        hitbox?.removeEventListener("mousemove", this.onHover);
         activeDocument.removeEventListener("mousemove", this.onMouseMove);
         activeDocument.removeEventListener("mouseup", this.onMouseUp);
         this.cancelHandoff();
@@ -106,12 +111,22 @@ export class MinimapPointer {
     // container is pointer-events: none, and relying on hover reaching it
     // through the one child that opts back in is a subtlety not worth betting
     // the behaviour on.
-    private onEnter = () => {
+    private onEnter = (event: MouseEvent) => {
+        this.hovering = true;
+        this.host.onPointerAt(event.clientY);
         this.host.container?.classList.add("is-hovered");
     };
 
     private onLeave = () => {
+        this.hovering = false;
         this.host.container?.classList.remove("is-hovered");
+        // A drag carries on outside the strip, so it is not over yet.
+        if (!this.dragging) this.host.onPointerAt(null);
+    };
+
+    private onHover = (event: MouseEvent) => {
+        // A drag reports its own moves, from wherever the pointer is.
+        if (!this.dragging) this.host.onPointerAt(event.clientY);
     };
 
     private onMouseDown = (event: MouseEvent) => {
@@ -169,6 +184,7 @@ export class MinimapPointer {
 
     private onMouseMove = (event: MouseEvent) => {
         if (!this.dragging) return;
+        this.host.onPointerAt(event.clientY);
         if (this.handoffFrame) {
             this.lastY = event.clientY;
             return;
@@ -176,8 +192,9 @@ export class MinimapPointer {
         this.scrollToClientY(event.clientY);
     };
 
-    private onMouseUp = () => {
+    private onMouseUp = (event: MouseEvent) => {
         this.dragging = false;
+        this.host.onPointerAt(this.hovering ? event.clientY : null);
         this.host.slider?.classList.remove("dragging");
         activeDocument.removeEventListener("mousemove", this.onMouseMove);
         activeDocument.removeEventListener("mouseup", this.onMouseUp);
@@ -195,7 +212,7 @@ export class MinimapPointer {
         this.host.onScrolled();
     };
 
-    private isInsideSlider(clientY: number) {
+    isInsideSlider(clientY: number) {
         const slider = this.host.slider;
         if (!slider) return false;
         const rect = slider.getBoundingClientRect();
@@ -334,7 +351,7 @@ export class MinimapPointer {
     }
 
     /** Clicking the panel goes to the position under the pointer. */
-    private documentScrollTop(localY: number, metrics: ScrollMetrics) {
+    documentScrollTop(localY: number, metrics: ScrollMetrics) {
         const fraction = this.host.centerOnClick ? 0.5 : 0;
         return this.solveScrollTop(
             localY,
